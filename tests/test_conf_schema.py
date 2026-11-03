@@ -18,6 +18,10 @@ def test_conf_schema_is_valid_json_and_uses_supported_types():
     assert items["failure_action"]["type"] == "string"
     assert items["invite_action"]["type"] == "string"
     assert items["invite_action"]["default"] == "ignore"
+    assert items["auto_blacklist_on_kick"]["default"] is True
+    assert items["blacklist_action"]["default"] == "ignore"
+    assert items["blacklist_qq_ids"]["type"] == "list"
+    assert items["blacklist_exempt_qq_ids"]["type"] == "list"
     for name in ("review_min_seconds", "review_max_seconds"):
         assert items[name]["type"] == "int"
         assert items[name]["default"] == -1

@@ -14,6 +14,7 @@ DEFAULT_REVIEW_PROMPT = (
     "请判断申请人的加群答案是否符合本群要求。只有答案明确符合要求时才 approve=true。"
 )
 DEFAULT_CARD_TEMPLATE = "{nickname}"
+DEFAULT_BLACKLIST_REJECT_REASON = "该申请需由管理员处理，请联系群管理员。"
 DEFAULT_PACING = {
     "review_min_seconds": 5, "review_max_seconds": 15,
     "card_min_seconds": 30, "card_max_seconds": 90,
@@ -89,6 +90,11 @@ def normalize_group_item(item: dict[str, Any]) -> dict[str, Any] | None:
         or DEFAULT_REVIEW_PROMPT,
         "failure_action": failure_action,
         "invite_action": invite_action,
+        "auto_blacklist_on_kick": normalize_bool(item.get("auto_blacklist_on_kick"), default=True),
+        "blacklist_qq_ids": list(dict.fromkeys(normalize_admin_ids(item.get("blacklist_qq_ids")))),
+        "blacklist_exempt_qq_ids": list(dict.fromkeys(normalize_admin_ids(item.get("blacklist_exempt_qq_ids")))),
+        "blacklist_action": "reject" if str(item.get("blacklist_action") or "").strip().lower() == "reject" else "ignore",
+        "blacklist_reject_reason": str(item.get("blacklist_reject_reason") or "").strip() or DEFAULT_BLACKLIST_REJECT_REASON,
         "review_min_seconds": _review_override(item.get("review_min_seconds")),
         "review_max_seconds": _review_override(item.get("review_max_seconds")),
         "reject_reason": reject_reason,

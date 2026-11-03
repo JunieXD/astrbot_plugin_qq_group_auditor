@@ -463,7 +463,7 @@ class _PendingEmptyReview:
     task: asyncio.Task[None] | None = None
 
 
-@register("qq_group_auditor", "Junie", "QQ group join request auditor", "0.4.2")
+@register("qq_group_auditor", "Junie", "QQ group join request auditor", "0.4.3")
 class QQGroupAuditorPlugin(Star):
     def __init__(self, context: Context, config: Any = None) -> None:
         super().__init__(context=context, config=config)
@@ -648,9 +648,32 @@ class QQGroupAuditorPlugin(Star):
             # the older empty-answer/invitation decision. It is not terminal.
             raise ActionDeferred("申请内容已更新，等待使用新内容审核")
 
+    def _blacklist_reason(self, request, platform_id):
+        group = find_group_policy(self.config, request.group_id) or {}
+        if request.applicant_qq in group.get("blacklist_qq_ids", []):
+            return "账号在手工黑名单中，跳过自动模型审核"
+        if (not group.get("auto_blacklist_on_kick", True)
+                or request.applicant_qq in group.get("blacklist_exempt_qq_ids", [])):
+            return ""
+        if self.audit_store is None:
+            raise ActionDeferred("黑名单数据库不可用，暂停自动审核")
+        if self.audit_store.has_admin_kick(
+            platform_id=platform_id or "aiocqhttp", group_id=request.group_id,
+            user_id=request.applicant_qq,
+        ):
+            return "曾被本群其他管理员踢出，跳过自动模型审核"
+        return ""
+
     async def _execute_review_action(self, request, application_id, platform_id, *, source="plugin", **kwargs):
         try:
             self._check_review_request(request, application_id)
+            if kwargs["approve"]:
+                reason = self._blacklist_reason(request, platform_id)
+                if reason:
+                    # The account may become blocked while the model or action
+                    # queue is running. Never submit its older approval.
+                    self._finish_obsolete_request(request, application_id, "ignore", reason)
+                    raise ActionDeferred(reason)
         except ActionDeferred as exc:
             # The guard may be shared with another plugin module instance.
             raise self.guard.deferred_error(str(exc)) from exc
@@ -827,7 +850,7 @@ class QQGroupAuditorPlugin(Star):
             self._check_review_request(request, application_id)
         except ActionDeferred:
             return None
-        if request.request_kind == "invite":
+        if request.request_kind == "invite" or self._blacklist_reason(request, platform_id):
             return await self._review_application_now(**kwargs)
         if (
             application_id is not None
@@ -1011,6 +1034,7 @@ class QQGroupAuditorPlugin(Star):
             ),
             logger=logger,
             check_request=lambda: self._check_review_request(request, application_id),
+            blacklist_reason=lambda: self._blacklist_reason(request, platform_id),
         )
         try:
             result = await service.handle_request(group_config, request)
@@ -1294,7 +1318,10 @@ class QQGroupAuditorPlugin(Star):
 
     def _handle_member_decrease(self, event: Any, decrease: Any) -> None:
         group_config = find_group_policy(self.config, decrease.group_id)
-        if group_config is None or not group_config.get("audit_log_enabled", True):
+        if group_config is None or not (
+            group_config.get("audit_log_enabled", True)
+            or group_config.get("auto_blacklist_on_kick", True)
+        ):
             return
         if self.audit_store is not None:
             try:

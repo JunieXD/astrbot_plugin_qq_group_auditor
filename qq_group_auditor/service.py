@@ -6,6 +6,7 @@ from typing import Any, Callable, Protocol
 from .models import ActionResult, JoinRequest, ReviewDecision
 from .reviewer import LLMReviewError
 from .pacing import ActionDeferred
+from .config import DEFAULT_BLACKLIST_REJECT_REASON
 
 
 class ReviewerPort(Protocol):
@@ -45,12 +46,19 @@ class AuditService:
         notifier: NotifierPort,
         logger: LoggerPort | None = None,
         check_request: Callable[[], None] | None = None,
+        blacklist_reason: Callable[[], str] | None = None,
     ) -> None:
         self.reviewer = reviewer
         self.platform = platform
         self.notifier = notifier
         self.logger = logger or logging.getLogger(__name__)
         self.check_request = check_request or (lambda: None)
+        self.blacklist_reason = blacklist_reason
+
+    def _blacklist_reason(self, group_config, request) -> str:
+        if self.blacklist_reason is not None:
+            return self.blacklist_reason()
+        return "账号在手工黑名单中" if request.applicant_qq in group_config.get("blacklist_qq_ids", []) else ""
 
     async def handle_request(
         self,
@@ -66,6 +74,9 @@ class AuditService:
     async def _handle_request(
         self, group_config: dict[str, Any], request: JoinRequest,
     ) -> ActionResult:
+        reason = self._blacklist_reason(group_config, request)
+        if reason:
+            return await self._handle_blacklisted_request(group_config, request, reason)
         if request.request_kind == "invite":
             return await self._handle_invited_request(group_config, request)
 
@@ -87,6 +98,9 @@ class AuditService:
             )
 
         self.check_request()
+        reason = self._blacklist_reason(group_config, request)
+        if reason:
+            return await self._handle_blacklisted_request(group_config, request, reason)
         if decision.approve:
             try:
                 await self.platform.set_group_request(request, approve=True, reason="")
@@ -165,6 +179,30 @@ class AuditService:
             reason=decision.reason,
             review_action="ignore",
         )
+
+    async def _handle_blacklisted_request(self, group_config, request, reason) -> ActionResult:
+        self.check_request()
+        action = "reject" if group_config.get("blacklist_action") == "reject" else "ignore"
+        if action == "reject":
+            try:
+                await self.platform.set_group_request(
+                    request, approve=False,
+                    reason=group_config.get("blacklist_reject_reason") or DEFAULT_BLACKLIST_REJECT_REASON,
+                )
+            except ActionDeferred:
+                raise
+            except Exception as exc:
+                await self._notify_platform_error(group_config, request, "reject", exc)
+                return ActionResult(action="error", reason=f"{reason}；{exc}", review_action="reject",
+                                    platform_action="reject", platform_status="failed")
+        if group_config.get(f"notify_on_{action}", False):
+            await self._notify_safely(
+                group_config=group_config, request=request, title="加群黑名单处理",
+                action=action, reason=reason,
+            )
+        return ActionResult(action=action, reason=reason, review_action=action,
+                            platform_action="reject" if action == "reject" else "",
+                            platform_status="succeeded" if action == "reject" else "none")
 
     async def _handle_invited_request(
         self,

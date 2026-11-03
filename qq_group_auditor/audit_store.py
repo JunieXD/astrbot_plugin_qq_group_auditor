@@ -974,6 +974,26 @@ class AuditStore:
             ).fetchone()
         return row is not None
 
+    def has_admin_kick(self, *, platform_id: str, group_id: str, user_id: str) -> bool:
+        """Only explicit kicks with a known non-bot operator qualify.
+
+        Compare against the bot identity captured with the event, so catch-up
+        requests without self_id and later account changes do not misclassify it.
+        """
+        with self._lock:
+            row = self._connection.execute(
+                """
+                SELECT 1 FROM membership_sessions
+                WHERE platform_id = ? AND group_id = ? AND user_id = ?
+                  AND leave_sub_type = 'kick' AND left_at IS NOT NULL
+                  AND self_id NOT IN ('', '0') AND user_id != self_id
+                  AND leave_operator_qq NOT IN ('', '0', user_id, self_id)
+                LIMIT 1
+                """,
+                (platform_id, group_id, user_id),
+            ).fetchone()
+        return row is not None
+
     def record_leave(
         self,
         *,
@@ -1011,7 +1031,8 @@ class AuditStore:
                 self._connection.execute(
                     """
                     UPDATE membership_sessions
-                    SET leave_event_key = ?, left_at = ?, leave_sub_type = ?, leave_operator_qq = ?
+                    SET leave_event_key = ?, left_at = ?, leave_sub_type = ?, leave_operator_qq = ?,
+                        self_id = ?
                     WHERE id = ?
                     """,
                     (
@@ -1019,6 +1040,7 @@ class AuditStore:
                         event.occurred_at,
                         event.sub_type,
                         event.operator_id,
+                        event.self_id,
                         membership_id,
                     ),
                 )
