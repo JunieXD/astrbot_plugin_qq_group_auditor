@@ -193,3 +193,8 @@ def test_is_group_admin_uses_group_specific_admin_list():
     assert is_group_admin(config, "123456", "10001") is True
     assert is_group_admin(config, "123456", "10002") is False
     assert is_group_admin(config, "999999", "10001") is False
+
+
+def test_model_failure_action_is_kept():
+    config = normalize_config({"group_audits": [{"group_id": "123", "failure_action": " Model "}]})
+    assert config["group_audits"][0]["failure_action"] == "model"

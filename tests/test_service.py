@@ -133,6 +133,37 @@ async def test_ignore_false_decision_does_not_call_platform():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("decision", "action", "platform_actions", "notice"), [
+    (ReviewDecision(False, "211", reject=True), "reject", [(request(), False, "请加二群")], "加群审核拒绝|reject|211|"),
+    (ReviewDecision(False, "缺年级"), "ignore", [], "加群审核忽略|ignore|缺年级|"),
+    (ReviewDecision(True, "双非"), "approve", [(request(), True, "")], "加群审核通过|approve|双非|"),
+])
+async def test_model_failure_action_follows_model_decision(decision, action, platform_actions, notice):
+    platform = FakePlatform()
+    notifier = FakeNotifier()
+    config = group_config(failure_action="model", reject_reason="请加二群",
+                          notify_on_approve=True, notify_on_reject=True, notify_on_ignore=True)
+
+    result = await AuditService(FakeReviewer(decision), platform, notifier).handle_request(config, request())
+
+    assert result.action == result.review_action == action
+    assert platform.actions == platform_actions
+    assert notifier.notices[0][1].startswith(notice)
+
+
+@pytest.mark.asyncio
+async def test_model_failure_action_ignores_empty_answer_without_review():
+    reviewer = FakeReviewer(ReviewDecision(False, "不会调用", reject=True))
+    platform = FakePlatform()
+
+    result = await AuditService(reviewer, platform, FakeNotifier()).handle_request(
+        group_config(failure_action="model"), request("   "))
+
+    assert result.action == "ignore"
+    assert reviewer.calls == 0 and platform.actions == []
+
+
+@pytest.mark.asyncio
 async def test_empty_answer_skips_reviewer_and_follows_failure_action():
     reviewer = FakeReviewer(ReviewDecision(True, "不会调用"))
     platform = FakePlatform()

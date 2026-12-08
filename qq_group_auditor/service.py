@@ -131,7 +131,7 @@ class AuditService:
                 platform_status="succeeded",
             )
 
-        if group_config.get("failure_action") == "reject":
+        if decision.reject or group_config.get("failure_action") == "reject":
             reject_reason = str(group_config.get("reject_reason") or "")
             try:
                 await self.platform.set_group_request(

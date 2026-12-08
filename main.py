@@ -151,7 +151,7 @@ class AstrBotLLMClient:
                  application_id: int | None = None, platform_id: str = "",
                  group_id: str = "", source: str = "test",
                  llm_options: dict | None = None, limiter: asyncio.Semaphore | None = None,
-                 observer=None) -> None:
+                 observer=None, triage: bool = False) -> None:
         self.context = context
         self.umo = umo
         self.statistics = statistics
@@ -163,6 +163,7 @@ class AstrBotLLMClient:
         self.options = normalize_llm_review(llm_options)
         self.limiter = limiter
         self.observer = observer
+        self.triage = triage
 
     def _emit(self, phase, **details):
         if self.observer is not None:
@@ -207,7 +208,7 @@ class AstrBotLLMClient:
             provider = None
             if hasattr(self.context, "get_provider_by_id"):
                 provider = self.context.get_provider_by_id(chat_provider_id)
-            local_provider = ecnu_request_provider(provider, self.options)
+            local_provider = ecnu_request_provider(provider, self.options, triage=self.triage)
             if local_provider is not None:
                 response = await local_provider.text_chat(system_prompt=system_prompt, prompt=prompt)
             else:
@@ -271,8 +272,9 @@ class RuntimeReviewer:
         group_config: dict[str, Any],
         request: JoinRequest,
     ) -> ReviewDecision:
+        triage = group_config.get("failure_action") == "model"
         client = AstrBotLLMClient(self.context, self.umo, group_id=request.group_id,
-                                 **self.statistics_options)
+                                 triage=triage, **self.statistics_options)
         timeout = client.options["timeout_seconds"]
         slow = client.options["slow_seconds"]
 
@@ -290,6 +292,7 @@ class RuntimeReviewer:
                 applicant_qq=request.applicant_qq,
                 answer=request.answer,
                 review_prompt=str(group_config.get("review_prompt") or ""),
+                triage=triage,
                 on_response=client.response_parsed,
             ), timeout=timeout)
         except asyncio.TimeoutError as exc:
@@ -463,7 +466,7 @@ class _PendingEmptyReview:
     task: asyncio.Task[None] | None = None
 
 
-@register("qq_group_auditor", "Junie", "QQ group join request auditor", "0.4.3")
+@register("qq_group_auditor", "Junie", "QQ group join request auditor", "0.4.4")
 class QQGroupAuditorPlugin(Star):
     def __init__(self, context: Context, config: Any = None) -> None:
         super().__init__(context=context, config=config)
@@ -2146,7 +2149,8 @@ class QQGroupAuditorPlugin(Star):
             yield event.plain_result(f"LLM审核异常：{exc}")
             return
 
-        yield event.plain_result(f"approve={decision.approve} reason={decision.reason}")
+        reject = " reject=True" if decision.reject else ""
+        yield event.plain_result(f"approve={decision.approve}{reject} reason={decision.reason}")
 
     async def qgaudit_backfill(self, event: Any) -> None:
         if not self._command_allowed(event):

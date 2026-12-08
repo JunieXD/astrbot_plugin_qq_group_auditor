@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from qq_group_auditor.reviewer import LLMReviewError, ReviewLLMClient, review_answer
-from qq_group_auditor.reviewer import SYSTEM_PROMPT, build_review_prompt
+from qq_group_auditor.reviewer import SYSTEM_PROMPT, TRIAGE_SYSTEM_PROMPT, build_review_prompt
 
 
 class FakeLLMClient(ReviewLLMClient):
@@ -268,3 +268,37 @@ async def test_statistics_callback_failure_does_not_change_review_decision():
                                  group_id="123", applicant_qq="10001", answer="2028", review_prompt="规则",
                                  on_response=broken)
     assert result.approve is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("decision,approve,reject", [
+    ("approve", True, False), ("reject", False, True), ("ignore", False, False),
+])
+async def test_triage_review_maps_model_decision(decision, approve, reject):
+    client = FakeLLMClient(f'{{"decision": "{decision}", "reason": " 理由 "}}')
+    result = await review_answer(client, group_id="123", applicant_qq="10001", answer="24-某大学",
+                                 review_prompt="规则", triage=True)
+    assert (result.approve, result.reject, result.reason) == (approve, reject, "理由")
+    assert client.calls[0]["system_prompt"] == TRIAGE_SYSTEM_PROMPT
+
+
+@pytest.mark.asyncio
+async def test_triage_review_retries_binary_or_unknown_decision_with_triage_format():
+    client = SequenceLLMClient(['{"approve": true, "reason": "旧格式"}', '{"decision": "reject", "reason": "211"}'])
+    result = await review_answer(client, group_id="123", applicant_qq="10001", answer="24-山东大学",
+                                 review_prompt="规则", triage=True)
+    assert result.reject is True
+    assert '"decision"' in client.calls[1]["prompt"].split("上一次输出无法解析", 1)[1]
+    for bad in ('"maybe"', '[]', '{}', 'true'):
+        with pytest.raises(LLMReviewError, match="malformed"):
+            await review_answer(FakeLLMClient(f'{{"decision": {bad}, "reason": "?"}}'), group_id="123",
+                                applicant_qq="10001", answer="x", review_prompt="规则", triage=True)
+
+
+@pytest.mark.asyncio
+async def test_binary_review_never_reads_triage_decision():
+    client = SequenceLLMClient(['{"decision": "reject", "reason": "211"}', '{"approve": false, "reason": "211"}'])
+    result = await review_answer(client, group_id="123", applicant_qq="10001", answer="24-山东大学",
+                                 review_prompt="规则")
+    assert (result.approve, result.reject) == (False, False)
+    assert len(client.calls) == 2

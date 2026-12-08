@@ -4,9 +4,9 @@ from copy import deepcopy
 import pytest
 
 from qq_group_auditor.llm_options import (
-    REVIEW_RESPONSE_FORMAT, ecnu_request_provider, normalize_llm_review,
+    REVIEW_RESPONSE_FORMAT, TRIAGE_RESPONSE_FORMAT, ecnu_request_provider, normalize_llm_review,
 )
-from test_main import FakeContext, collect, FakeEvent, import_main, plugin_config
+from test_main import FakeContext, FakeRequestEvent, collect, deliver_request, FakeEvent, import_main, plugin_config
 from test_llm_stats import response
 
 
@@ -23,8 +23,9 @@ class SDKClient:
 
 
 class ECNUProvider:
-    def __init__(self, model="ecnu-plus"):
+    def __init__(self, model="ecnu-plus", text='{"approve":true,"reason":"OK"}'):
         self.model = model
+        self.text = text
         self.client = SDKClient()
         self.provider_config = {
             "type": "openai_chat_completion",
@@ -42,7 +43,7 @@ class ECNUProvider:
         self.client.api_key = "rotated"
         await asyncio.sleep(0)
         self.calls.append(deepcopy(self.provider_config["custom_extra_body"]))
-        return response()
+        return response(text=self.text)
 
 
 def opts(**kwargs):
@@ -199,4 +200,28 @@ async def test_truncated_or_refused_valid_json_does_not_approve(monkeypatch, rea
     rows = plugin.usage_store.query(group_ids=["123"], content=True)
     assert len(rows) == 2 and all(r["status"] == "invalid_json" for r in rows)
     assert all(r["cached_tokens"] == 80 and r["finish_reason"] == reason for r in rows)
+    await plugin.terminate()
+
+
+
+@pytest.mark.asyncio
+async def test_model_failure_action_sends_triage_schema_and_rejects(monkeypatch):
+    module, _ = import_main(monkeypatch)
+    config = plugin_config()
+    config["llm_review"] = opts(provider_id="ecnu/ecnu-plus")
+    config["group_audits"][0].update(failure_action="model", reject_reason="请加二群")
+    context = FakeContext()
+    provider = ECNUProvider(text='{"decision": "reject", "reason": "211"}')
+    context.get_provider_by_id = lambda provider_id: provider
+    platform_calls = []
+
+    async def fake_set_group_request(context_arg, **kwargs):
+        platform_calls.append(kwargs)
+
+    monkeypatch.setattr(module, "set_group_request", fake_set_group_request)
+    plugin = module.QQGroupAuditorPlugin(context, config)
+    await deliver_request(plugin, FakeRequestEvent())
+
+    assert [c["response_format"] for c in provider.calls] == [TRIAGE_RESPONSE_FORMAT]
+    assert [(c["approve"], c["reason"]) for c in platform_calls] == [(False, "请加二群")]
     await plugin.terminate()

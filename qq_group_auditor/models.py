@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 
-FailureAction = Literal["ignore", "reject"]
+FailureAction = Literal["ignore", "reject", "model"]
 InviteAction = Literal["approve", "ignore", "reject"]
 RequestKind = Literal["application", "invite"]
 
@@ -31,6 +31,7 @@ class GroupAuditConfig:
 class ReviewDecision:
     approve: bool
     reason: str
+    reject: bool = False
 
 
 @dataclass(frozen=True)

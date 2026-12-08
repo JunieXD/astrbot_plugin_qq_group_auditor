@@ -32,6 +32,21 @@ REVIEW_RESPONSE_FORMAT = {
         },
     },
 }
+TRIAGE_RESPONSE_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "qq_group_review_decision",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "decision": {"type": "string", "enum": ["approve", "reject", "ignore"]},
+                "reason": {"type": "string"},
+            },
+            "required": ["decision", "reason"],
+            "additionalProperties": False,
+        },
+    },
+}
 
 
 def review_completion_text(response: Any) -> str:
@@ -74,7 +89,7 @@ def normalize_llm_review(raw: Any) -> dict[str, Any]:
     return result
 
 
-def ecnu_request_provider(provider: Any, options: dict[str, Any]) -> Any | None:
+def ecnu_request_provider(provider: Any, options: dict[str, Any], *, triage: bool = False) -> Any | None:
     """Return an isolated OpenAI adapter when the model is ECNU Plus/Max.
 
     AstrBot 4.x can drop generation kwargs in _prepare_chat_payload. Use its
@@ -101,7 +116,7 @@ def ecnu_request_provider(provider: Any, options: dict[str, Any]) -> Any | None:
     # has response_format configured. Other model calls remain untouched.
     extra.pop("response_format", None)
     if options["ecnu_structured_output"]:
-        extra["response_format"] = deepcopy(REVIEW_RESPONSE_FORMAT)
+        extra["response_format"] = deepcopy(TRIAGE_RESPONSE_FORMAT if triage else REVIEW_RESPONSE_FORMAT)
     thinking = options["ecnu_thinking"]
     if thinking != "inherit":
         extra["thinking"] = {"type": thinking}

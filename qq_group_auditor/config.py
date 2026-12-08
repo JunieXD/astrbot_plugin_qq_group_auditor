@@ -32,7 +32,7 @@ DEFAULT_CONFIG = {
     "recovery_probe_interval_seconds": 30,
     "automation_pacing": DEFAULT_PACING,
 }
-VALID_FAILURE_ACTIONS = {"ignore", "reject"}
+VALID_FAILURE_ACTIONS = {"ignore", "reject", "model"}
 VALID_INVITE_ACTIONS = {"approve", "ignore", "reject"}
 TRUE_STRINGS = {"true", "1", "yes", "on"}
 FALSE_STRINGS = {"false", "0", "no", "off", ""}

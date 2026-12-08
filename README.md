@@ -19,14 +19,14 @@
 | `enabled` | 是否启用此群审核。 |
 | `group_id` | QQ 群号。 |
 | `review_prompt` | 审核提示词，用来描述什么样的申请答案可以通过。 |
-| `failure_action` | 不通过动作，只能填写 `ignore` 或 `reject`。 |
+| `failure_action` | 不通过动作：`ignore`、`reject` 或 `model`（由模型在拒绝和忽略之间选择，见[不通过动作](#不通过动作)）。 |
 | `invite_action` | 受邀入群动作，可填写 `approve`、`ignore` 或 `reject`，默认 `ignore`。 |
 | `auto_blacklist_on_kick` | 默认开启：本群已有明确的其他管理员踢人记录时，不再调用模型自动审核该账号。 |
 | `blacklist_qq_ids` | 本群手工黑名单，可添加、删除 QQ 号。 |
 | `blacklist_exempt_qq_ids` | 仅豁免自动黑名单，恢复正常审核；不能覆盖手工黑名单。 |
 | `blacklist_action` | 黑名单处理方式：`ignore`（默认，留人工）或 `reject`（自动拒绝），优先于普通审核和邀请策略。 |
 | `blacklist_reject_reason` | 黑名单专用拒绝理由，与普通审核拒绝理由独立。 |
-| `reject_reason` | 固定拒绝理由，在 `failure_action=reject` 或 `invite_action=reject` 时用于平台拒绝消息。 |
+| `reject_reason` | 固定拒绝理由，在 `failure_action=reject`、`failure_action=model` 且模型判定拒绝，或 `invite_action=reject` 时用于平台拒绝消息。 |
 | `admin_qq_ids` | 管理员 QQ 号列表，用于接收异常通知，也用于私聊测试命令权限校验。 |
 | `notify_on_approve` | 正常自动通过时是否通知管理员。 |
 | `notify_on_reject` | 正常自动拒绝时是否通知管理员。 |
@@ -79,11 +79,11 @@ NapCat 当前群系统消息接口只能说明申请是否已处理以及操作�
 | 参数 | 默认 | 作用 |
 | --- | --- | --- |
 | `provider_id` | 空 | 指定 AstrBot 模型 ID，例如 `ecnu/ecnu-plus`；留空继承当前会话或默认模型。 |
-| `ecnu_structured_output` | `true` | 对 ECNU Plus / Max 使用 JSON Schema，固定 `approve` 布尔值及 `reason` 字符串，禁止额外字段。关闭时审核请求不传 `response_format`。 |
+| `ecnu_structured_output` | `true` | 对 ECNU Plus / Max 使用 JSON Schema，固定 `approve` 布尔值及 `reason` 字符串（`failure_action=model` 的群为 `decision` 枚举及 `reason`），禁止额外字段。关闭时审核请求不传 `response_format`。 |
 | `ecnu_thinking` | `inherit` | `inherit` 继承共享模型设置；`enabled` 开启；`disabled` 关闭。 |
 | `ecnu_reasoning_effort` | `low` | 仅在本插件设置 `enabled` 时覆盖档位。Plus 支持 `low/medium/xhigh`，Max 支持 `low/high/max`。 |
 
-推荐 ECNU Plus 开启 `low` 思考和 JSON Schema。配置适用于本插件管理的所有群，但各群仍使用自己的审核提示词。学校群可参考 [非985非211提示词](docs/prompts/non985-non211.txt) 或 [四非提示词](docs/prompts/four-non.txt)，按实际入群政策选择。四非示例采用 2022 年第二轮双一流 147 校名单（含985、211），允许可靠识别的简称；参考表修正 SDUT、SDUST、HBUT、CQUPT、HAUT、NUC 等实际误识别；NJTU 不直接推断为南京工业大学，仅写该缩写或与全称冲突时留人工，明确的南京工业大学 / NJTECH 仍可按规则通过。不能识别或信息冲突时留人工。其他群无需改动规则。非985非211示例允许非985非211的双一流高校；“待确认”输出为 `approve=false`，随后遵循该群 `failure_action`，不是独立人工审核队列。
+推荐 ECNU Plus 开启 `low` 思考和 JSON Schema。配置适用于本插件管理的所有群，但各群仍使用自己的审核提示词。学校群可参考 [非985非211提示词](docs/prompts/non985-non211.txt) 或 [四非提示词](docs/prompts/four-non.txt)，按实际入群政策选择；一群只收双非、985/211 引导去二群的分流做法见 [一群](docs/prompts/school-group-1.txt)（配合 `failure_action=model`）和 [二群](docs/prompts/school-group-2.txt)。四非示例采用 2022 年第二轮双一流 147 校名单（含985、211），允许可靠识别的简称；参考表修正 SDUT、SDUST、HBUT、CQUPT、HAUT、NUC 等实际误识别；NJTU 不直接推断为南京工业大学，仅写该缩写或与全称冲突时留人工，明确的南京工业大学 / NJTECH 仍可按规则通过。不能识别或信息冲突时留人工。其他群无需改动规则。非985非211示例允许非985非211的双一流高校；“待确认”输出为 `approve=false`，随后遵循该群 `failure_action`，不是独立人工审核队列。
 
 部分 AstrBot 4.x 版本会丢弃 `llm_generate` 的生成参数。插件为 ECNU 的 OpenAI Chat Completion 适配器创建请求专用副本，通过 `custom_extra_body` 传入参数；SDK 配置也独立复制，连接池仍归原 Provider 管理。保留其他模型配置、认证、代理和原始用量；本插件独立限制 SDK 超时并关闭 ECNU SDK 网络重试。不会临时改写共享 Provider、修改全局模型配置或给其他插件强加 JSON 输出。已有共享模型里的思考配置依然作用于其他调用；如需其他调用默认关闭，应另行移除共享配置中的思考覆盖项。
 
@@ -135,7 +135,7 @@ ECNU 价格配置可使用 `currency=CREDITS`、`match_model=configured`、`sche
 
 统计先保存进行中记录，再保存模型返回和解析结果。重载会取消尚未完成的模型调用并记为 `cancelled`；进程直接退出后留下的进行中记录在下次加载时记为 `interrupted`，其用量保持未知。数据库锁定、不可写等统计故障会限频记录日志，审核继续执行。
 
-提示词按稳定程度排列：所有群共用固定系统角色、JSON 输出要求和示例；用户消息依次放群规则、群号、申请答案、申请人 QQ。同群不同申请尽量共享较长前缀，答案相同的申请还能共享答案部分。重试指令追加在原提示词末尾。申请字段以 JSON 字符串编码，真实内容保留并明确作为待审核数据。实际缓存是否命中仍取决于服务商的前缀匹配、最小长度和过期策略，首次调用或规则修改后可能未命中，以返回用量为准。
+提示词按稳定程度排列：同一种输出格式的群（二选一，或 `failure_action=model` 的三选一）共用固定系统角色、JSON 输出要求和示例；用户消息依次放群规则、群号、申请答案、申请人 QQ。同群不同申请尽量共享较长前缀，答案相同的申请还能共享答案部分。重试指令追加在原提示词末尾。申请字段以 JSON 字符串编码，真实内容保留并明确作为待审核数据。实际缓存是否命中仍取决于服务商的前缀匹配、最小长度和过期策略，首次调用或规则修改后可能未命中，以返回用量为准。
 
 ## 自动群名片
 
@@ -180,7 +180,7 @@ NapCat 的申请验证消息可能是 `问题：毕业年份\n答案：2028`。�
 
 ## 审核规则
 
-插件只在 LLM 返回严格 JSON，且 `approve=true` 时自动通过申请。
+插件只在 LLM 返回严格 JSON，且 `approve=true`（`failure_action=model` 的群为 `decision=approve`）时自动通过申请。
 
 LLM 输出格式必须是 JSON：
 
@@ -193,6 +193,14 @@ LLM 输出格式必须是 JSON：
 - `approve` 必须是布尔值。
 - `reason` 必须是字符串。
 - `approve=false`、JSON 解析失败、字段类型不正确，都不会自动通过。
+
+`failure_action=model` 的群改用三选一格式，系统提示词和 JSON Schema 随之切换：
+
+```json
+{"decision": "reject", "reason": "山东大学在名单中"}
+```
+
+`decision` 只能是 `approve`、`reject` 或 `ignore`，其他值按无效输出处理（重试一次后仍无效则留人工）。
 
 ### DeepSeek JSON Output
 
@@ -214,6 +222,7 @@ LLM 输出格式必须是 JSON：
 
 - `ignore`：不调用平台审核接口，留给管理员手动处理。
 - `reject`：自动拒绝，并使用该群配置的固定 `reject_reason`。
+- `model`：模型返回 `decision=reject` 时自动拒绝（同样使用固定 `reject_reason`），返回 `ignore` 时留人工。审核提示词里要写清哪些情况拒绝，其余不通过的情况模型应返回 `ignore`。适合「明确不符合的引导去别处，信息不全的留人工」的群，例如[一群](docs/prompts/school-group-1.txt)把本科985/211的申请拒绝并在理由里给出二群群号。空答案不调用模型，按 `ignore` 处理。
 
 出于安全和可控性考虑，插件不会把 LLM 返回的 `reason` 发给申请人。`reason` 只用于管理员理解审核结果或排查问题。
 
@@ -246,7 +255,7 @@ NapCat 当前把“群成员邀请他人且需要管理员确认”的实时事�
 以下情况会私聊通知该群配置的管理员：
 
 - LLM 调用异常。
-- LLM 返回内容不是合法 JSON，或不符合 `approve` / `reason` 字段要求。
+- LLM 返回内容不是合法 JSON，或不符合 `approve` / `reason`（`failure_action=model` 的群为 `decision` / `reason`）字段要求。
 - OneBot 平台审核接口失败，例如 Bot 不是群管理员、网络超时或适配器返回未知错误；明确的 `No such request` 按上述请求失效流程记录。
 
 正常通过、拒绝、忽略是否通知管理员，由 `notify_on_approve`、`notify_on_reject`、`notify_on_ignore` 控制。

@@ -288,7 +288,7 @@ def test_import_registers_private_untyped_command_and_all_request_handler(monkey
     module, command_groups = import_main(monkeypatch)
 
     assert hasattr(module, "QQGroupAuditorPlugin")
-    assert module.QQGroupAuditorPlugin.__qgaudit_register__[0][-1] == "0.4.3"
+    assert module.QQGroupAuditorPlugin.__qgaudit_register__[0][-1] == "0.4.4"
     assert command_groups == []
 
     command_meta = getattr(module.QQGroupAuditorPlugin.qgaudit_command, "__qgaudit_filter_meta__", [])

@@ -42,7 +42,7 @@
             "description": "不符合时动作",
             "type": "string",
             "default": "ignore",
-            "hint": "填写 ignore 或 reject。ignore 表示不处理，reject 表示自动拒绝。"
+            "hint": "填写 ignore、reject 或 model。ignore 不处理；reject 自动拒绝；model 由模型选择：判定拒绝时自动拒绝，其他不通过留人工，审核提示词需写明拒绝条件。"
           },
           "invite_action": {
             "description": "受邀入群时动作",
@@ -95,7 +95,8 @@
           "reject_reason": {
             "description": "固定拒绝理由",
             "type": "text",
-            "default": "加群答案不符合要求，请重新申请并按提示填写。"
+            "default": "加群答案不符合要求，请重新申请并按提示填写。",
+            "hint": "failure_action 为 reject，或为 model 且模型判定拒绝时发给申请人；也用于 invite_action=reject。"
           },
           "admin_qq_ids": {
             "description": "管理员QQ号列表",
@@ -354,7 +355,7 @@
         "description": "ECNU 审核启用 JSON Schema",
         "type": "bool",
         "default": true,
-        "hint": "仅对 ecnu-plus / ecnu-max 生效，约束 approve 和 reason；关闭时本插件请求不携带 response_format。"
+        "hint": "仅对 ecnu-plus / ecnu-max 生效，约束 approve 和 reason（failure_action=model 的群约束 decision 和 reason）；关闭时本插件请求不携带 response_format。"
       },
       "ecnu_thinking": {
         "description": "ECNU 审核思考模式",
