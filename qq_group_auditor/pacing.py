@@ -73,7 +73,7 @@ def get_guard(context, data_root):
 
 class ActionGuard:
     deferred_error = ActionDeferred
-    scheduling_version = 5
+    scheduling_version = 6
 
     def __init__(self, path):
         self.path = Path(path)
@@ -127,7 +127,8 @@ class ActionGuard:
 
     async def run(self, *, account, online, action, config, delay=(0, 0),
                   gap=(8, 15), key=None, dedup_seconds=604800,
-                  priority=1, group=None, label="自动操作", observer=None):
+                  priority=1, group=None, label="自动操作", observer=None,
+                  check_action=None):
         def emit(phase, **details):
             if observer is not None:
                 try:
@@ -150,6 +151,7 @@ class ActionGuard:
                 ticket=ticket, enqueued_at=enqueued_at, label=label, account=account,
                 online=online, action=action, config=config, gap=gap,
                 key=key, dedup_seconds=dedup_seconds, emit=emit,
+                check_action=check_action,
             )
         except BaseException as exc:
             emit("action_stopped", error_type=type(exc).__name__)
@@ -159,7 +161,8 @@ class ActionGuard:
             self._wake_queue(account)
 
     async def _run_ticket(self, *, ticket, enqueued_at, label, account, online,
-                          action, config, gap, key, dedup_seconds, emit=None):
+                          action, config, gap, key, dedup_seconds, emit=None,
+                          check_action=None):
         emit = emit or (lambda *args, **kwargs: None)
         ready_at = ticket["ready_at"]
         lock = self.locks.setdefault(account, asyncio.Lock())
@@ -246,6 +249,11 @@ class ActionGuard:
                     await check_online()
                     if time.time() < deadline():
                         continue
+                    # A synchronous local check may discard an obsolete task.
+                    # Do this before reserving a write or its following gap;
+                    # real platform attempts still retain both protections.
+                    if check_action is not None:
+                        check_action()
                     self._sequence += 1
                     self._last_served[account][ticket["group"]] = self._sequence
                     state["next_at"] = time.time() + spacing

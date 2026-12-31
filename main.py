@@ -557,7 +557,8 @@ class QQGroupAuditorPlugin(Star):
             self.usage_store = None
 
     async def _run_guarded(self, platform_id, action, *, delay, gap=None, key=None,
-                           dedup_seconds=604800, priority=1, group=None, label="自动操作", observer=None):
+                           dedup_seconds=604800, priority=1, group=None, label="自动操作", observer=None,
+                           check_action=None):
         if self._stopped:
             raise ActionDeferred("插件正在重载")
         pacing = self.config["automation_pacing"]
@@ -578,6 +579,7 @@ class QQGroupAuditorPlugin(Star):
                 gap=spacing, key=key,
                 dedup_seconds=dedup_seconds,
                 priority=priority, group=group, label=label, observer=observer,
+                check_action=check_action,
             )
         except self.guard.deferred_error as exc:
             logger.info("QQ 操作暂缓或跳过：账号=%s，任务=%s，群=%s，原因=%s",
@@ -667,10 +669,10 @@ class QQGroupAuditorPlugin(Star):
             return "曾被本群其他管理员踢出，跳过自动模型审核"
         return ""
 
-    async def _execute_review_action(self, request, application_id, platform_id, *, source="plugin", **kwargs):
+    def _check_review_action(self, request, application_id, platform_id, *, approve):
         try:
             self._check_review_request(request, application_id)
-            if kwargs["approve"]:
+            if approve:
                 reason = self._blacklist_reason(request, platform_id)
                 if reason:
                     # The account may become blocked while the model or action
@@ -680,6 +682,9 @@ class QQGroupAuditorPlugin(Star):
         except ActionDeferred as exc:
             # The guard may be shared with another plugin module instance.
             raise self.guard.deferred_error(str(exc)) from exc
+
+    async def _execute_review_action(self, request, application_id, platform_id, *, source="plugin", **kwargs):
+        self._check_review_action(request, application_id, platform_id, approve=kwargs["approve"])
         try:
             await set_group_request(self.context, flag=request.flag, sub_type=request.sub_type,
                                     platform_id=platform_id, **kwargs)
@@ -1014,6 +1019,9 @@ class QQGroupAuditorPlugin(Star):
                 priority=0, group=req.group_id,
                 label=f"{'邀请' if req.request_kind == 'invite' else '申请'}审批 #{application_id}",
                 observer=observe,
+                check_action=lambda: self._check_review_action(
+                    req, application_id, platform_id, approve=kw["approve"],
+                ),
             )
         action_delay_seconds = (
             _catch_up_action_delay_seconds()

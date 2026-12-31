@@ -260,6 +260,99 @@ async def test_shared_gap_is_measured_after_slow_action_completes(manual_runtime
 
 
 @pytest.mark.asyncio
+async def test_obsolete_requests_do_not_add_gaps_between_real_writes(runtime):
+    guard, now, _ = runtime
+    calls = []
+
+    async def write():
+        calls.append(now[0])
+
+    def obsolete():
+        raise guard.deferred_error("申请已被其他管理员处理")
+
+    async def forbidden():
+        pytest.fail("obsolete request must not reach the platform")
+
+    kwargs = dict(account="bot", online=online, config=CONFIG, gap=(10, 10))
+    await guard.run(**kwargs, action=write, key="first")
+    for index in range(3):
+        with pytest.raises(pacing.ActionDeferred):
+            await guard.run(**kwargs, action=forbidden, check_action=obsolete,
+                            key=f"obsolete:{index}")
+    assert now[0] == 1010
+    restored = pacing.ActionGuard(guard.path)
+    assert len(restored.accounts["bot"]["operations"]) == 1
+    await restored.run(**kwargs, action=write, key="second")
+    await restored.run(**kwargs, action=write, key="third")
+    assert calls == [1000, 1010, 1020]
+
+
+@pytest.mark.asyncio
+async def test_failure_after_preflight_keeps_gap_and_uncertain_write_protection(runtime):
+    guard, now, _ = runtime
+    calls = []
+
+    async def failure():
+        calls.append(now[0])
+        raise TimeoutError("platform outcome unknown")
+
+    async def write():
+        calls.append(now[0])
+
+    kwargs = dict(account="bot", online=online, config=CONFIG, gap=(10, 10))
+    with pytest.raises(TimeoutError):
+        await guard.run(**kwargs, action=failure, check_action=lambda: None, key="unknown")
+    restored = pacing.ActionGuard(guard.path)
+    with pytest.raises(pacing.ActionUncertain):
+        await restored.run(**kwargs, action=failure, check_action=lambda: None, key="unknown")
+    await restored.run(**kwargs, action=write, key="next")
+    assert calls == [1000, 1010]
+
+
+@pytest.mark.asyncio
+async def test_manually_handled_reviews_release_queue_without_extra_gaps(manual_runtime, monkeypatch):
+    from test_main import FakeContext, FakeRequestEvent, drain_reviews, import_main, plugin_config
+
+    guard, clock = manual_runtime
+    module, _ = import_main(monkeypatch)
+    config = plugin_config()
+    config["automation_pacing"] = dict(review_min_seconds=0, review_max_seconds=0,
+                                       action_gap_min_seconds=10, action_gap_max_seconds=10)
+    config["llm_review"] = {"slow_seconds": 0}
+    plugin = module.QQGroupAuditorPlugin(FakeContext(), config)
+    plugin.guard = guard
+    guard.accounts["napcat-1"] = {"next_at": 1010}
+    writes = []
+
+    async def write(*args, **kwargs):
+        writes.append((kwargs["flag"], clock.now))
+
+    monkeypatch.setattr(module, "set_group_request", write)
+    try:
+        for index in range(4):
+            event = FakeRequestEvent()
+            event.message_obj.raw_message.update(flag=f"request-{index}", user_id=20002 + index)
+            await plugin.handle_group_request(event)
+        for _ in range(20):
+            await clock.settle()
+            if len(guard._pending.get("napcat-1", [])) == 4:
+                break
+        assert len(guard._pending["napcat-1"]) == 4
+        for index in range(3):
+            application_id = plugin.audit_store.get_application_id_by_flag(
+                platform_id="napcat-1", self_id="", flag=f"request-{index}",
+            )
+            plugin.audit_store.mark_external_checked(application_id=application_id, actor_qq="admin")
+        await clock.advance(10)
+        await clock.settle()
+        assert writes == [("request-3", 1010)]
+        await drain_reviews(plugin)
+        assert len(guard.accounts["napcat-1"]["operations"]) == 1
+    finally:
+        await plugin.terminate()
+
+
+@pytest.mark.asyncio
 async def test_recovery_wait_is_shared_by_later_tasks(manual_runtime):
     guard, clock = manual_runtime
     guard.accounts["bot"] = {"was_offline": True, "paused_until": 1000}
@@ -359,7 +452,7 @@ async def test_hot_reload_upgrades_shared_guard_without_replacing_lock_or_except
     assert upgraded is legacy
     assert upgraded.locks is locks and upgraded.accounts is accounts
     assert upgraded.deferred_error is old_error
-    assert upgraded.scheduling_version == 5
+    assert upgraded.scheduling_version == 6
     calls = []
 
     async def action():
@@ -522,7 +615,7 @@ async def test_observer_failure_does_not_prevent_approval(runtime):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("version", [3, 4])
+@pytest.mark.parametrize("version", [3, 4, 5])
 async def test_upgrade_preserves_live_queue_and_wakes_existing_waiters(manual_runtime, version):
     guard, clock = manual_runtime
     class OldGuard(pacing.ActionGuard):
@@ -538,7 +631,7 @@ async def test_upgrade_preserves_live_queue_and_wakes_existing_waiters(manual_ru
     manager = SimpleNamespace(_qq_automation_guard_v1=old)
     upgraded = pacing.get_guard(SimpleNamespace(platform_manager=manager), guard.path.parent)
     assert upgraded is old and upgraded._pending is pending and upgraded._changed is changed
-    assert upgraded.scheduling_version == 5
+    assert upgraded.scheduling_version == 6
     assert len(upgraded._pending['bot']) == 1
     await clock.advance(5)
     await task
