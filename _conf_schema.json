@@ -8,8 +8,8 @@
   "background_sync_interval_seconds": {
     "description": "后台同步间隔（秒）",
     "type": "int",
-    "default": 600,
-    "hint": "默认 10 分钟，最少 300 秒。接口失败逐步退避；连接恢复会取消旧退避，经过恢复等待后补查。实时审核异步处理。"
+    "default": 3600,
+    "hint": "默认 1 小时，最少 300 秒。接口失败逐步退避；连接恢复会取消旧退避，经过恢复等待后补查。实时审核异步处理。"
   },
   "group_audits": {
     "description": "QQ群加群审核配置",

@@ -28,7 +28,7 @@ DEFAULT_PACING = {
 DEFAULT_CONFIG = {
     "group_audits": [],
     "background_sync_enabled": True,
-    "background_sync_interval_seconds": 600,
+    "background_sync_interval_seconds": 3600,
     "recovery_probe_interval_seconds": 30,
     "automation_pacing": DEFAULT_PACING,
 }
@@ -150,9 +150,9 @@ def normalize_config(raw: dict[str, Any] | None) -> dict[str, Any]:
         config.get("background_sync_enabled"), default=True
     )
     try:
-        interval = int(config.get("background_sync_interval_seconds", 600))
+        interval = int(config.get("background_sync_interval_seconds", 3600))
     except (TypeError, ValueError, OverflowError):
-        interval = 600
+        interval = 3600
     config["background_sync_interval_seconds"] = max(300, min(86400, interval))
     try:
         probe = int(config.get("recovery_probe_interval_seconds", 30))

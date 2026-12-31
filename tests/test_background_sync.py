@@ -8,7 +8,7 @@ from qq_group_auditor.platform import is_onebot_online
 from test_platform import FakeBot, FakeContext as PlatformContext
 
 
-@pytest.mark.parametrize("value,expected", [(None, 600), ("bad", 600), (0, 300), ("900", 900), (999999, 86400)])
+@pytest.mark.parametrize("value,expected", [(None, 3600), ("bad", 3600), (0, 300), ("900", 900), (999999, 86400)])
 def test_background_interval_is_bounded(value, expected):
     assert normalize_config({"background_sync_interval_seconds": value})["background_sync_interval_seconds"] == expected
 
@@ -17,6 +17,7 @@ def test_background_interval_is_bounded(value, expected):
 async def test_sync_shares_cooldown_and_backs_off_after_failure(monkeypatch):
     module, _ = import_main(monkeypatch)
     plugin = module.QQGroupAuditorPlugin(FakeContext(), plugin_config())
+    plugin.config["background_sync_interval_seconds"] = 600
     plugin.config["automation_pacing"]["sync_jitter_seconds"] = 0
     now = [1000.0]
     monkeypatch.setattr(module.time, "monotonic", lambda: now[0])
@@ -113,6 +114,7 @@ async def test_disconnected_onebot_skips_even_local_status_call():
 async def test_reconnected_transport_clears_long_backoff_once_and_waits_for_recovery(monkeypatch):
     module, _ = import_main(monkeypatch)
     plugin = module.QQGroupAuditorPlugin(FakeContext(), plugin_config())
+    plugin.config["background_sync_interval_seconds"] = 600
     now, token, connected = [1000.0], [()], [False]
     calls, status_checks = [], []
     monkeypatch.setattr(module.time, "monotonic", lambda: now[0])

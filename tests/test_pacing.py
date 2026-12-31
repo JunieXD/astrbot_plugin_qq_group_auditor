@@ -452,7 +452,7 @@ async def test_hot_reload_upgrades_shared_guard_without_replacing_lock_or_except
     assert upgraded is legacy
     assert upgraded.locks is locks and upgraded.accounts is accounts
     assert upgraded.deferred_error is old_error
-    assert upgraded.scheduling_version == 6
+    assert upgraded.scheduling_version == 7
     calls = []
 
     async def action():
@@ -631,7 +631,7 @@ async def test_upgrade_preserves_live_queue_and_wakes_existing_waiters(manual_ru
     manager = SimpleNamespace(_qq_automation_guard_v1=old)
     upgraded = pacing.get_guard(SimpleNamespace(platform_manager=manager), guard.path.parent)
     assert upgraded is old and upgraded._pending is pending and upgraded._changed is changed
-    assert upgraded.scheduling_version == 6
+    assert upgraded.scheduling_version == 7
     assert len(upgraded._pending['bot']) == 1
     await clock.advance(5)
     await task

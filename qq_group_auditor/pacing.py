@@ -6,6 +6,7 @@ reloads. New arguments must remain optional for the github_subscriber caller.
 from __future__ import annotations
 
 import asyncio
+import copy
 import hashlib
 import json
 import logging
@@ -68,18 +69,55 @@ def get_guard(context, data_root):
         guard.deferred_error = deferred_error
         if not hasattr(guard, "_pending"):
             guard._init_scheduler()
+        guard._reads = {}
     return guard
 
 
 class ActionGuard:
     deferred_error = ActionDeferred
-    scheduling_version = 6
+    scheduling_version = 7
 
     def __init__(self, path):
         self.path = Path(path)
         self.accounts = json.loads(self.path.read_text()) if self.path.exists() else {}
         self.locks = {}
+        self._reads = {}
         self._init_scheduler()
+
+    async def read(self, bot, action, params, invoke):
+        """Share only overlapping snapshot reads; never reuse a completed or fresh permission read."""
+        shareable = action in {"get_msg", "get_group_msg_history"} or (
+            action in {"get_group_member_info", "get_stranger_info"}
+            and params.get("no_cache") is False
+        )
+        if not shareable:
+            return await invoke()
+        clients = getattr(bot, "_wsr_api_clients", None)
+        connection = (
+            tuple(sorted((str(account), id(ws)) for account, ws in clients.items()))
+            if isinstance(clients, dict) else None
+        )
+        query = dict(params)
+        if connection and len(connection) == 1 and str(query.get("self_id")) == connection[0][0]:
+            query.pop("self_id")
+        for name in ("group_id", "user_id", "message_id", "message_seq"):
+            if name in query:
+                query[name] = str(query[name])
+        key = (id(bot), connection, action, json.dumps(query, sort_keys=True))
+        entry = self._reads.get(key)
+        if entry is None or entry[0].done():
+            entry = [asyncio.create_task(invoke()), 0]
+            self._reads[key] = entry
+        entry[1] += 1
+        try:
+            return copy.deepcopy(await asyncio.shield(entry[0]))
+        finally:
+            entry[1] -= 1
+            if not entry[1]:
+                if self._reads.get(key) is entry:
+                    self._reads.pop(key)
+                if not entry[0].done():
+                    entry[0].cancel()
 
     def _init_scheduler(self):
         self._pending = {}
