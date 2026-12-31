@@ -615,12 +615,13 @@ async def test_observer_failure_does_not_prevent_approval(runtime):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("version", [3, 4, 5])
+@pytest.mark.parametrize("version", [3, 4, 5, 6])
 async def test_upgrade_preserves_live_queue_and_wakes_existing_waiters(manual_runtime, version):
     guard, clock = manual_runtime
     class OldGuard(pacing.ActionGuard):
         scheduling_version = version
     old = OldGuard(guard.path)
+    del old._reads
     calls = []
     async def action():
         calls.append(clock.now)
@@ -632,6 +633,7 @@ async def test_upgrade_preserves_live_queue_and_wakes_existing_waiters(manual_ru
     upgraded = pacing.get_guard(SimpleNamespace(platform_manager=manager), guard.path.parent)
     assert upgraded is old and upgraded._pending is pending and upgraded._changed is changed
     assert upgraded.scheduling_version == 7
+    assert upgraded._reads == {}
     assert len(upgraded._pending['bot']) == 1
     await clock.advance(5)
     await task
